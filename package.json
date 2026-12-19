@@ -1,0 +1,51 @@
+{
+  "name": "harnesslens",
+  "version": "0.1.0",
+  "description": "Observability and diagnostic CLI for AI coding agents",
+  "type": "module",
+  "bin": {
+    "harnesslens": "dist/src/cli.js"
+  },
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "cli": "node dist/src/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "prepublishOnly": "npm test"
+  },
+  "keywords": [
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "opencode",
+    "diagnostics",
+    "developer-tools",
+    "cli"
+  ],
+  "author": "HarnessLens contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yasirusman85/harnesslens.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yasirusman85/harnesslens/issues"
+  },
+  "homepage": "https://github.com/yasirusman85/harnesslens#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  },
+  "sideEffects": false
+}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "remote": {
+      "command": "npx",
+      "args": ["-y", "example-mcp-server@latest"],
+      "token": "${EXAMPLE_TOKEN}"
+    },
+    "invalid": {}
+  }
+}
