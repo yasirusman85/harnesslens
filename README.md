@@ -1,107 +1,172 @@
-# HarnessLens
+<h1 align="center">HarnessLens</h1>
+<p align="center"><em>Your agent reads a file you forgot existed. This tool tells you which one.</em></p>
+<p align="center">
+<img src="https://img.shields.io/badge/license-MIT-111111?style=flat-square" alt="MIT license">
+<img src="https://img.shields.io/badge/node-%3E%3D20-111111?style=flat-square" alt="Node 20 or newer">
+<img src="https://github.com/yasirusman85/harnesslens/actions/workflows/ci.yml/badge.svg" alt="CI">
+</p>
+<p align="center"><strong>Diagnostics for AI coding agent configuration. Know what your agents see, and what is silently broken.</strong><br><sub>Local-first. No API key. Deterministic rules.</sub></p>
 
-The observability and diagnostic CLI for AI coding agents.
+---
 
-**Know what your coding agents see, what they can use, and what is silently broken.**
+Claude Code, Codex and OpenCode all read configuration from the repo. Instructions, skills, hooks and MCP servers pile up in `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/` and `opencode.json`. A hook points at a script that was renamed last month. Two files disagree about the package manager. Nothing fails loudly. The agent just behaves a little worse.
 
-HarnessLens scans a repository for Claude Code, Codex, and OpenCode configuration, resolves what applies, verifies static references, and reports actionable findings. It is local-first, deterministic, and needs no API key.
+HarnessLens scans the repo, resolves what applies, checks the references, and reports what it found.
 
-## Quick start
+## Before / after
+
+Without it, you find out when the agent does the wrong thing. With it, you get this on the same repo (trimmed, from `fixtures/sample-project`):
+
+```text
+HarnessLens v0.1.0  /path/to/project
+
+Agents       Claude Code, OpenAI Codex, OpenCode
+Config        8 detected · 2 instruction files
+Findings      22  (7 errors, 12 warnings, 3 info)
+Score         79/100
+
+Categories
+  config       100/100  0 findings
+  instructions 58/100  7 findings
+  skills       78/100  3 findings
+  hooks        76/100  3 findings
+  mcp          64/100  4 findings
+  security     80/100  4 findings
+  context      100/100  1 findings
+
+Findings
+  [error] Hook target is missing
+          .claude/settings.json
+          .claude/settings.json: hook references .claude/hooks/check.sh, which does not exist
+          Fix: Create the hook file or remove the hook entry
+
+  [error] Conflicting package manager rules
+          Instructions mandate npm, pnpm in AGENTS.md, CLAUDE.md
+          Fix: Choose one package manager and remove or qualify the conflicting rules
+
+  [warn]  Dead file reference
+          CLAUDE.md:13
+          CLAUDE.md references scripts/setup.sh, which does not exist
+          Fix: Create the file or update the reference
+
+Result: INCOMPLETE (7 errors)
+```
+
+The full run lists all 22 findings. The `[info]` lines are real too, like the token estimate for your instruction files.
+
+## How it works
+
+Each scan runs four stages, in order:
+
+1. **Discover.** Finds agent config files, skills, subagents, hooks and MCP servers.
+2. **Resolve.** Works out which instruction files apply, and where they duplicate or override each other.
+3. **Verify.** Checks that referenced files exist, frontmatter parses, hook targets and MCP commands resolve.
+4. **Optimize.** Estimates instruction tokens and flags duplicated or redundant configuration.
+
+Findings come from these rules. The table below lists them by category. The level is the default severity.
+
+| Category | Rule ID | Level | What it flags |
+| --- | --- | --- | --- |
+| config | `CONFIG_PARSE_ERROR` | error | A JSON or TOML config file does not parse |
+| config | `NO_AGENT_CONFIG` | info | No supported agent config was found |
+| instructions | `INSTRUCTION_DUPLICATE` | warning | The same instruction line appears in several places |
+| instructions | `CONFLICT_PACKAGE_MANAGER` | error | Files require different package managers |
+| instructions | `CONFLICT_TEST_POLICY` | error | One file requires tests, another discourages them |
+| instructions | `CONFLICT_COMMIT_POLICY` | warning | One file allows automatic commits, another forbids them |
+| instructions | `CONFLICT_FORMATTING` | warning | Tabs and spaces are both mandated |
+| references | `DEAD_FILE_REFERENCE` | warning | A markdown link or backticked path points to a missing file |
+| skills | `SKILL_MISSING_FRONTMATTER_FIELD` | error | `SKILL.md` is missing `name` or `description` |
+| skills | `SKILL_NAME_FORMAT` | warning | Skill name is not lowercase kebab-case |
+| skills | `SKILL_DEAD_REFERENCE` | warning | Skill content references a missing path |
+| skills | `SKILL_DUPLICATE_NAME` | warning | The same skill name is defined more than once |
+| hooks | `HOOK_COMMAND_MISSING` | error | A hook command is empty |
+| hooks | `HOOK_TARGET_MISSING` | error | A hook command references a file that does not exist |
+| hooks | `HOOK_NOT_EXECUTABLE` | warning | Hook target lacks an executable bit or script extension |
+| hooks | `HOOK_ENV_RUNTIME_CHECK` | info | Hook target depends on an environment variable |
+| hooks | `HOOK_PROVENANCE` | info | Resolved hook source, target and hash are recorded |
+| mcp | `MCP_MISSING_COMMAND` | error | An MCP server entry has no command or URL |
+| mcp | `MCP_TARGET_MISSING` | error | An MCP command references a local file that does not exist |
+| mcp | `MCP_ENV_RUNTIME_CHECK` | info | MCP config depends on an environment variable |
+| security | `SECURITY_DANGEROUS_COMMAND` | warning | A suspicious shell pattern in a hook or skill |
+| security | `SECURITY_UNPINNED_INSTALL` | warning | A package install command is not pinned |
+| context | `CONTEXT_DUPLICATE_BLOCK` | info | The same multi-line block appears in more than one file |
+| context | `CONTEXT_SIZE` | info | Estimated instruction token count |
+
+Each finding carries a verification level. `static` means the file was found and parsed. `resolved` means a reference was resolved to a concrete path or value. `runtime` is reserved for future agent-specific probes and no rule emits it yet. A hook target check is `resolved`. The tool can prove the path exists. It cannot prove the agent loaded the hook.
+
+Scores start at 100 per category. Errors cost 12 points, warnings 5, info nothing. The overall score is the rounded average of the category scores.
+
+Agent support in v0.1.0:
+
+- **Claude Code:** `CLAUDE.md`, `.claude/**`, `.mcp.json`
+- **Codex:** `AGENTS.md`, `.codex/**`
+- **OpenCode:** `AGENTS.md`, `opencode.json`, `.opencode/**`
+
+Cursor, Gemini CLI and GitHub Copilot are not implemented.
+
+## Install
+
+The npm package is not published. Install from source:
 
 ```bash
+git clone https://github.com/yasirusman85/harnesslens.git
+cd harnesslens
 npm install
 npm run build
 node dist/src/cli.js scan
 ```
 
-Use `node dist/src/cli.js` directly when passing flags. The npm package is not published yet. Once released, this becomes:
+Requires Node 20 or newer. CI runs on Node 22.
 
-```bash
-npx harnesslens scan
-```
-
-Example output:
-
-```text
-HarnessLens v0.1.0  /path/to/project
-
-Agents        Claude Code, Codex, OpenCode
-Config        7 detected
-Findings      6  (2 errors, 3 warnings, 1 info)
-Score         68/100  Configuration 90 · Instructions 55 · Skills 70 · Hooks 40 · MCP 80 · Security 75 · Context 60
-
-[error]   hooks    Hook target missing
-          .claude/settings.json: hook references .claude/hooks/check.sh which does not exist
-          Suggestion: create the hook file or remove the hook entry
-
-[warn]    instructions  Conflicting package manager rules
-          AGENTS.md, CLAUDE.md: one file says npm, another says pnpm
-
-[info]    context  92 estimated instruction tokens
-```
-
-## What it checks
-
-| Stage | Checks |
-| --- | --- |
-| Discover | Agent config files, skills, subagents, hooks, MCP servers |
-| Resolve | Which instruction files apply, duplicates, overrides, effective paths |
-| Verify | Missing files, invalid frontmatter, broken hook targets, command references |
-| Optimize | Token estimates, duplicate instructions, redundant configuration |
-
-MVP agents:
-
-- Claude Code: `CLAUDE.md`, `.claude/**`, `.mcp.json`
-- Codex: `AGENTS.md`, `.codex/**`
-- OpenCode: `AGENTS.md`, `opencode.json`, `.opencode/**`
-
-Cursor, Gemini CLI, and GitHub Copilot adapters are planned after the architecture is proven.
+Pass flags by calling `node dist/src/cli.js` directly. That was it.
 
 ## Commands
 
-```bash
-harnesslens scan [path]              # hero command: full diagnostic scan
-harnesslens agents [path]            # list detected agent environments
-harnesslens instructions [path]      # analyze instruction files
-harnesslens skills [path]            # validate skills and subagents
-harnesslens integrations [path]      # validate hooks and MCP servers
-harnesslens context [path]           # estimate context consumption
-harnesslens report [path] --html     # write a shareable HTML report
-harnesslens scan --json              # machine-readable output
-harnesslens scan --sarif             # SARIF output for CI
-harnesslens fix [path] --dry-run     # preview safe repair proposals
-```
-
-Global flags:
-
-```text
---json              output JSON
---html              output HTML
---sarif             output SARIF 2.1.0
---out <file>        write report to a file
---agent <id>        limit scan to claude, codex, or opencode
---no-color          disable terminal colors
---help              show help
---version           show version
-```
-
-## Verification levels
-
-HarnessLens does not pretend static inspection is runtime proof.
-
-| Level | Meaning |
+| Command | What it does |
 | --- | --- |
-| `static` | File/config was found and parsed. No execution claim. |
-| `resolved` | Reference was resolved to a concrete path or value. |
-| `runtime` | Behavior was actually invoked. Reserved for future agent-specific probes. |
+| `scan [path]` | Full cross-agent diagnostic scan. Default when you want everything. |
+| `agents [path]` | List detected agent environments, project and global |
+| `instructions [path]` | Run only the instruction findings |
+| `skills [path]` | Run only the skill and subagent findings |
+| `integrations [path]` | Run only hook and MCP findings |
+| `context [path]` | Run only context findings |
+| `report [path]` | Write a report. Defaults to HTML. Add `--json` or `--sarif` for those formats. |
+| `fix [path]` | Print repair proposals. Use `--dry-run`; see below. |
+| `help` | Show help |
+| `version` | Show version |
 
-A hook target check is `resolved`: the tool can prove the configured path exists, but not that the agent loaded or executed the hook.
+`path` defaults to the current directory.
 
-## JSON and CI
+| Flag | What it does |
+| --- | --- |
+| `--json` | Machine-readable JSON output |
+| `--html` | HTML output |
+| `--sarif` | SARIF 2.1.0 output |
+| `--out <file>` | Write output to a file instead of stdout |
+| `--agent <id>` | Limit the scan to `claude`, `codex` or `opencode` |
+| `--dry-run` | Preview fixes without changing files |
+| `--no-color` | Disable terminal colors |
+| `-h`, `--help` | Show help |
+| `-v`, `--version` | Show version |
+
+Examples:
 
 ```bash
-harnesslens scan --json > harnesslens.json
-harnesslens scan --sarif > harnesslens.sarif
+node dist/src/cli.js scan ../my-app
+node dist/src/cli.js scan --json > harnesslens.json
+node dist/src/cli.js report --html --out harnesslens.html
+node dist/src/cli.js fix --dry-run
+```
+
+`fix` does not change files in v0.1.0. Without `--dry-run` it prints the proposals and a note that automatic application is disabled.
+
+## CI
+
+Both formats are for machines. Use `--json` to keep the data, `--sarif` to feed GitHub code scanning.
+
+```bash
+node dist/src/cli.js scan --json > harnesslens.json
+node dist/src/cli.js scan --sarif > harnesslens.sarif
 ```
 
 Exit codes:
@@ -109,10 +174,10 @@ Exit codes:
 ```text
 0  no errors
 1  one or more errors
-2  CLI/runtime failure
+2  CLI or runtime failure
 ```
 
-GitHub Actions:
+A GitHub Actions job that builds from source and uploads the report, the same way this repo's CI does:
 
 ```yaml
 name: harnesslens
@@ -125,35 +190,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx harnesslens scan --sarif > harnesslens.sarif
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node dist/src/cli.js scan --sarif > harnesslens.sarif
 ```
 
-## Architecture
+## FAQ
 
-```text
-src/
-  cli/          argument parsing and command dispatch
-  adapters/     native agent config -> normalized schema
-  analyzers/    deterministic diagnostic rules
-  reports/      terminal, JSON, HTML, SARIF
-  fixes/        reviewable, non-destructive repair proposals
-  rules/        finding metadata
-  types.ts      normalized configuration schema
-```
+**Does it need the network?**
+No. It reads files in the repo and runs deterministic rules. It never calls an agent or an API.
 
-Every adapter converts native configuration into a common schema. Diagnostic rules operate only on that schema, so adding another agent is a localized change.
+**Does it need a config file?**
+No. It finds the agent files by path. The fixture in `fixtures/sample-project` shows what it looks for.
 
-## Development
+**Does a passing scan mean the agent works?**
+No. A clean scan means the references resolve and the rules pass. It does not prove the agent loaded a hook or followed an instruction. That would need a runtime probe, and none exists yet.
 
-```bash
-npm install
-npm run build
-npm test
-npm run typecheck
-```
+**Why does `--help` as the first argument fail?**
+Flags are only parsed after the command. `scan --help` and `scan -v` work. A bare `--help` or `--version` as the first argument is read as a command name and exits with code 2. Use the `help` or `version` commands instead.
 
-See [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) for the rule catalog and [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance.
+**Why is there a `fixtures/` folder?**
+It is a broken project on purpose. Run `scan` on it to see every rule fire.
 
 ## License
 
-MIT
+[MIT](LICENSE). Use it, fork it, and tell it when it is wrong.
