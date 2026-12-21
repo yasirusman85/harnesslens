@@ -92,6 +92,12 @@ Findings come from these rules. The table below lists them by category. The leve
 | context | `CONTEXT_DUPLICATE_BLOCK` | info | The same multi-line block appears in more than one file |
 | context | `CONTEXT_SIZE` | info | Estimated instruction token count |
 
+How the reference and conflict rules decide:
+
+- **Hook and MCP commands** are split like a shell would split them. Redirects (`2>/dev/null`), operators (`&&`, `|`, `;`), flags and inline code (`node -e "..."`) are ignored, and `bash -c '...'` is read as the script inside it. `$CLAUDE_PROJECT_DIR`, `${CLAUDE_PROJECT_DIR}`, `$CLAUDE_PLUGIN_ROOT` and `$PLUGIN_ROOT` are expanded to the scanned repo root before the file is looked up. An MCP `command` may be a string or an array (`["npx", "-y", "pkg"]`, as OpenCode writes it).
+- **`CONFLICT_PACKAGE_MANAGER`** reads only prose mandates ("Use pnpm") and command text (`npm run`, `pnpm install`), not manager names inside link text, URLs or file names. A line that lists several managers is not a mandate. `npm install -g` and `npx` are ignored. The `packageManager` field in `package.json`, or a single lockfile, sets the project's manager: an instruction that names a different manager is a conflict with it. Findings always carry the file and line.
+- **`DEAD_FILE_REFERENCE` and `SKILL_DEAD_REFERENCE`** check a reference against the repo root, the referencing file's folder, and `.claude/`. If none matches, a path also counts as present when some file or folder in the repo ends with it, because docs often cite paths relative to a sub-package. A trailing `:144` or `:13-14` line suffix is dropped. These are not treated as file references: URLs, mime types, git refs (`origin/dev`), identifiers (`Promise.all`), commands, globs, placeholders (`path/to/`, `<name>`), generated output (`dist/`, `node_modules/`, `__generated__/`), and extensionless `a/b` words that are not written as `./a/b` or `a/b/`. Files over 1 MB are not read, but they still count as present.
+
 Each finding carries a verification level. `static` means the file was found and parsed. `resolved` means a reference was resolved to a concrete path or value. `runtime` is reserved for future agent-specific probes and no rule emits it yet. A hook target check is `resolved`. The tool can prove the path exists. It cannot prove the agent loaded the hook.
 
 Scores start at 100 per category. Errors cost 12 points, warnings 5, info nothing. The overall score is the rounded average of the category scores.
