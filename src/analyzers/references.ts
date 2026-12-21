@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentSnapshot, ConfigFile, Finding } from '../types.js';
 import { finding } from '../rules/finding.js';
-import { fromRelative, lineAt } from '../util/files.js';
-import { looksLikePath } from '../util/text.js';
+import { existsBySuffix, fromRelative, lineAt } from '../util/files.js';
+import { referenceTarget } from '../util/text.js';
 
 interface LocatedTarget {
   target: string;
@@ -51,8 +51,8 @@ function extractTargets(content: string): LocatedTarget[] {
       if (!raw) {
         continue;
       }
-      const target = raw.split('#')[0]?.split('?')[0]?.trim() ?? '';
-      if (!target || !looksLikePath(target) || target.startsWith('/') || target.startsWith('~')) {
+      const target = referenceTarget(raw);
+      if (!target) {
         continue;
       }
       targets.push({ target, index: match.index });
@@ -76,7 +76,7 @@ export function analyzeReferences(root: string, agents: AgentSnapshot[]): Findin
         path.resolve(root, '.claude', target)
       ];
 
-      if (candidates.some((candidate) => existsSync(candidate))) {
+      if (candidates.some((candidate) => existsSync(candidate)) || existsBySuffix(root, target)) {
         continue;
       }
 

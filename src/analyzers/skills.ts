@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { AgentSnapshot, Finding, SkillConfig } from '../types.js';
 import { finding } from '../rules/finding.js';
-import { fromRelative, lineAt } from '../util/files.js';
-import { looksLikePath } from '../util/text.js';
+import { existsBySuffix, fromRelative, lineAt } from '../util/files.js';
+import { referenceTarget } from '../util/text.js';
 
 function uniqueSkills(agents: AgentSnapshot[]): SkillConfig[] {
   const skills = new Map<string, SkillConfig>();
@@ -60,8 +60,8 @@ export function analyzeSkills(root: string, agents: AgentSnapshot[]): Finding[] 
     const reported = new Set<string>();
 
     while ((match = pattern.exec(skill.content)) !== null) {
-      const candidate = match[1]?.trim() ?? '';
-      if (!looksLikePath(candidate) || candidate.startsWith('/') || candidate.startsWith('~')) {
+      const candidate = referenceTarget(match[1] ?? '');
+      if (!candidate) {
         continue;
       }
       if (reported.has(candidate)) {
@@ -70,7 +70,8 @@ export function analyzeSkills(root: string, agents: AgentSnapshot[]): Finding[] 
 
       const exists =
         existsSync(path.resolve(root, candidate)) ||
-        existsSync(path.resolve(skillDirectory, candidate));
+        existsSync(path.resolve(skillDirectory, candidate)) ||
+        existsBySuffix(root, candidate);
 
       if (exists) {
         continue;

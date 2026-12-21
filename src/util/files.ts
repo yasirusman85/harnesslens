@@ -79,3 +79,39 @@ export function estimateTokens(text: string): number {
 export function lineAt(content: string, index: number): number {
   return content.slice(0, index).split('\n').length;
 }
+
+const INDEX_CACHE = new Map<string, Set<string>>();
+
+/** Every file and directory path under root (relative, forward slashes), for suffix lookups. */
+export function repoIndex(root: string): Set<string> {
+  const cached = INDEX_CACHE.get(root);
+  if (cached) {
+    return cached;
+  }
+  const index = new Set<string>();
+  for (const absolute of listFiles(root)) {
+    const relative = toRelative(root, absolute);
+    index.add(relative);
+    let directory = path.posix.dirname(relative);
+    while (directory && directory !== '.' && !index.has(directory)) {
+      index.add(directory);
+      directory = path.posix.dirname(directory);
+    }
+  }
+  INDEX_CACHE.set(root, index);
+  return index;
+}
+
+/** True when some file or directory in the repo is, or ends with, the given relative path. */
+export function existsBySuffix(root: string, target: string): boolean {
+  const wanted = target.replace(/^\.\//, '').replace(/\/$/, '');
+  if (!wanted || wanted.startsWith('../')) {
+    return false;
+  }
+  for (const entry of repoIndex(root)) {
+    if (entry === wanted || entry.endsWith(`/${wanted}`)) {
+      return true;
+    }
+  }
+  return false;
+}
