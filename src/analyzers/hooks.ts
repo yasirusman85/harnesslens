@@ -16,6 +16,12 @@ function isExecutable(target: string): boolean {
   }
 }
 
+/** Variables the agent host sets for hooks, expanded to the scanned repository root. */
+function hostVariables(root: string): Record<string, string> {
+  const directory = root.split(path.sep).join('/');
+  return { CLAUDE_PROJECT_DIR: directory, CLAUDE_PLUGIN_ROOT: directory, PLUGIN_ROOT: directory };
+}
+
 function resolveTarget(root: string, source: string, target: string): string | undefined {
   const sourceDirectory = path.dirname(fromRelative(root, source));
   const candidates = [
@@ -48,7 +54,7 @@ export function analyzeHooks(root: string, agents: AgentSnapshot[]): Finding[] {
         continue;
       }
 
-      const target = extractCommandTarget(hook.command);
+      const target = extractCommandTarget(hook.command, hostVariables(root));
       if (!target) {
         findings.push(
           finding({
@@ -65,7 +71,7 @@ export function analyzeHooks(root: string, agents: AgentSnapshot[]): Finding[] {
         continue;
       }
 
-      if (target.includes('${')) {
+      if (target.includes('${') || target.startsWith('$')) {
         findings.push(
           finding({
             id: 'HOOK_ENV_RUNTIME_CHECK',

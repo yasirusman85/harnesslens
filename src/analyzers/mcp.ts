@@ -68,8 +68,11 @@ export function analyzeMcp(root: string, agents: AgentSnapshot[]): Finding[] {
       continue;
     }
 
-    const target = extractCommandTarget(server.command);
-    if (!target || target.includes('${')) {
+    const target = extractCommandTarget(server.command, {
+      CLAUDE_PROJECT_DIR: root.split(path.sep).join('/'),
+      CLAUDE_PLUGIN_ROOT: root.split(path.sep).join('/')
+    });
+    if (!target || target.includes('${') || target.startsWith('$')) {
       continue;
     }
 

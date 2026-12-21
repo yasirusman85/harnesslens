@@ -221,7 +221,14 @@ export function mcpFromJson(
     }
 
     const record = value as Record<string, unknown>;
-    const command = typeof record['command'] === 'string' ? record['command'] : undefined;
+    const rawCommand = record['command'];
+    // OpenCode writes the command as an array: ["npx", "-y", "pkg"]. Keep it as one shell line.
+    const command =
+      typeof rawCommand === 'string'
+        ? rawCommand
+        : Array.isArray(rawCommand) && rawCommand.length > 0 && rawCommand.every((item) => typeof item === 'string')
+          ? (rawCommand as string[]).map((item) => (/^[\w@%+=:,./-]+$/.test(item) ? item : `'${item.replace(/'/g, `'\\''`)}'`)).join(' ')
+          : undefined;
     const url = typeof record['url'] === 'string' ? record['url'] : undefined;
     const args = Array.isArray(record['args'])
       ? record['args'].filter((item): item is string => typeof item === 'string')
