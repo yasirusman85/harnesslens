@@ -15,7 +15,7 @@ export interface Analyzer {
 
 export const analyzers: Analyzer[] = [
   { name: 'config', analyze: analyzeConfig },
-  { name: 'instructions', analyze: (root, agents) => analyzeInstructions(agents) },
+  { name: 'instructions', analyze: (root, agents) => analyzeInstructions(agents, root) },
   { name: 'references', analyze: analyzeReferences },
   { name: 'skills', analyze: analyzeSkills },
   { name: 'hooks', analyze: analyzeHooks },

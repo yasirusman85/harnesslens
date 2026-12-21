@@ -1,4 +1,6 @@
+import path from 'node:path';
 import type { AgentSnapshot, ConfigFile, Finding } from '../types.js';
+import { pathExists, readText } from '../util/files.js';
 import { finding } from '../rules/finding.js';
 import { normalizeInstructionLine } from '../util/text.js';
 
@@ -33,24 +35,59 @@ function affirmativeLines(files: ConfigFile[]): LocatedLine[] {
   return lines;
 }
 
-function packageManagerFromLine(line: string): string | undefined {
-  const value = line.toLowerCase();
-  if (!/\b(use|using|prefer|preferred|package manager)\b/.test(value)) {
+const MANAGERS = ['npm', 'pnpm', 'yarn', 'bun'];
+const MANDATE = /\b(?:use|using|prefer|preferred|always use|must use|package manager)\b/i;
+const COMMAND_LIKE = /(?:^|[\s`$(])(npm|pnpm|yarn|bun)\s+(?:install|ci|i|add|run|test|start|build|exec|dlx)\b(?!\s+(?:-g|--global))/i;
+
+/** Removes links, URLs and file names so a manager name inside them is not counted. */
+function stripNonProse(line: string): string {
+  return line
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[\w./-]*[\w-]*(?:npm|pnpm|yarn|bun)[\w-]*\.(?:md|json|ya?ml|lock|toml|js|ts|sh)\b/gi, ' ')
+    .replace(/\b(?:npm|pnpm|yarn|bun)-[\w-]+/gi, ' ')
+    .replace(/[\w-]+-(?:npm|pnpm|yarn|bun)\b/gi, ' ');
+}
+
+function packageManagerFromLine(raw: string): string | undefined {
+  const value = stripNonProse(raw).toLowerCase();
+  if (!MANDATE.test(value)) {
     return undefined;
   }
-  for (const manager of ['npm', 'pnpm', 'yarn', 'bun']) {
-    if (new RegExp(`\\b${manager}\\b`).test(value)) {
-      return manager;
+  // A line that names several managers lists or describes them ("npm/pnpm/yarn/bun"); it is not a mandate.
+  const named = MANAGERS.filter((manager) => new RegExp(`(?<![\\w@-])${manager}(?![\\w@-])`).test(value));
+  return named.length === 1 ? named[0] : undefined;
+}
+
+function commandManager(raw: string): string | undefined {
+  return COMMAND_LIKE.exec(stripNonProse(raw))?.[1]?.toLowerCase();
+}
+
+/** The package manager the project itself declares: package.json packageManager, then lockfiles. */
+export function declaredPackageManager(root: string): { manager: string; source: string } | undefined {
+  const packageJson = readText(path.join(root, 'package.json'));
+  if (packageJson) {
+    const declared = /"packageManager"\s*:\s*"(npm|pnpm|yarn|bun)@/.exec(packageJson)?.[1];
+    if (declared) {
+      return { manager: declared, source: 'package.json' };
     }
   }
-  return undefined;
+  const lockfiles: Array<[string, string]> = [
+    ['pnpm-lock.yaml', 'pnpm'],
+    ['yarn.lock', 'yarn'],
+    ['bun.lockb', 'bun'],
+    ['bun.lock', 'bun'],
+    ['package-lock.json', 'npm']
+  ];
+  const present = lockfiles.filter(([file]) => pathExists(path.join(root, file)));
+  return present.length === 1 && present[0] ? { manager: present[0][1], source: present[0][0] } : undefined;
 }
 
 function truncate(text: string, length = 90): string {
   return text.length > length ? `${text.slice(0, length - 1)}…` : text;
 }
 
-export function analyzeInstructions(agents: AgentSnapshot[]): Finding[] {
+export function analyzeInstructions(agents: AgentSnapshot[], root?: string): Finding[] {
   const findings: Finding[] = [];
   const files = uniqueInstructionFiles(agents);
   const lines = affirmativeLines(files);
@@ -89,14 +126,25 @@ export function analyzeInstructions(agents: AgentSnapshot[]): Finding[] {
     );
   }
 
+  const declared = root ? declaredPackageManager(root) : undefined;
   const packageManagers = new Map<string, LocatedLine>();
   for (const line of lines) {
-    const manager = packageManagerFromLine(line.text);
+    const manager = packageManagerFromLine(line.text) ?? (declared ? undefined : commandManager(line.text));
     if (manager && !packageManagers.has(manager)) {
       packageManagers.set(manager, line);
     }
   }
-  if (packageManagers.size > 1) {
+  // The project's declared manager (packageManager or a single lockfile) settles what is correct:
+  // only mandates that disagree with it are conflicts.
+  const conflicting = declared
+    ? [...packageManagers.entries()].filter(([manager]) => manager !== declared.manager)
+    : [...packageManagers.entries()];
+  const mandated = declared ? conflicting : [...packageManagers.entries()];
+  if (declared ? conflicting.length > 0 : mandated.length > 1) {
+    const first = (declared ? conflicting : mandated)[0]?.[1];
+    const names = declared
+      ? `${conflicting.map(([manager]) => manager).join(', ')} while ${declared.source} declares ${declared.manager}`
+      : mandated.map(([manager]) => manager).join(', ');
     findings.push(
       finding({
         id: 'CONFLICT_PACKAGE_MANAGER',
@@ -104,7 +152,9 @@ export function analyzeInstructions(agents: AgentSnapshot[]): Finding[] {
         category: 'instructions',
         verification: 'resolved',
         title: 'Conflicting package manager rules',
-        detail: `Instructions mandate ${[...packageManagers.keys()].join(', ')} in ${[...new Set([...packageManagers.values()].map((line) => line.path))].join(', ')}`,
+        detail: `Instructions mandate ${names} in ${[...new Set((declared ? conflicting : mandated).map(([, line]) => line.path))].join(', ')}`,
+        path: first?.path,
+        line: first?.line,
         suggestion: 'Choose one package manager and remove or qualify the conflicting rules'
       })
     );
